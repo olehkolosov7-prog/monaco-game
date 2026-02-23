@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Monaco Coffee Game</title>
+    <style>
+        /* Стилизация страницы для мобильных */
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            background-color: #F3E5AB; /* Кремовый кофейный фон */
+            overflow: hidden;
+            font-family: 'Georgia', serif;
+            touch-action: none; /* Отключаем стандартные жесты браузера */
+        }
+
+        #game-container {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        /* Логотип сверху */
+        #top-branding {
+            position: absolute;
+            top: 20px;
+            text-align: center;
+            color: #7B1113; /* Бордовый цвет бренда */
+            z-index: 10;
+        }
+        #top-branding h1 {
+            margin: 0;
+            font-size: 32px;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+        }
+        #top-branding p {
+            margin: 5px 0 0 0;
+            font-size: 16px;
+        }
+
+        /* Игровое поле */
+        canvas {
+            display: block;
+            background: transparent;
+            touch-action: none;
+        }
+
+        /* Интерфейс очков */
+        #score-board {
+            position: absolute;
+            top: 90px;
+            right: 20px;
+            font-size: 24px;
+            color: #7B1113;
+            font-weight: bold;
+             z-index: 10;
+        }
+
+        /* Экраны Старта и Конца игры */
+        .overlay-screen {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(243, 229, 171, 0.95); /* Полупрозрачный фон */
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            text-align: center;
+            z-index: 20;
+            padding: 20px;
+            box-sizing: border-box;
+        }
+        
+        .overlay-screen h2 {
+            color: #7B1113;
+            font-size: 36px;
+            margin-bottom: 20px;
+        }
+        
+        .overlay-screen p {
+            color: #4A2C2A;
+            font-size: 18px;
+            margin-bottom: 30px;
+        }
+
+        .btn-start {
+            background-color: #7B1113;
+            color: white;
+            padding: 15px 40px;
+            font-size: 20px;
+            border: none;
+            border-radius: 30px;
+            cursor: pointer;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.2);
+        }
+
+        #winner-box {
+            background: white;
+            padding: 20px;
+            border: 3px solid #7B1113;
+            border-radius: 10px;
+            margin-bottom: 20px;
+        }
+        #promo-code {
+            font-size: 32px;
+            color: #7B1113;
+            font-weight: bold;
+            letter-spacing: 3px;
+            margin: 10px 0;
+        }
+
+        #game-over-screen, #victory-screen {
+            display: none;
+        }
+
+    </style>
+</head>
+<body>
+
+    <div id="game-container">
+        <div id="top-branding">
+            <h1>MONACO</h1>
+            <p>KÁVÉZÓ</p>
+        </div>
+
+        <div id="score-board">Score: <span id="score">0</span></div>
+
+        <canvas id="gameCanvas"></canvas>
+
+        <div id="start-screen" class="overlay-screen">
+            <h2>Кофейная охота!</h2>
+            <p>Лови зерна и монетки.<br>Избегай кубиков сахара!</p>
+            <p>Набери 500 очков для приза.</p>
+            <button class="btn-start" onclick="startGame()">ИГРАТЬ</button>
+            <p style="font-size: 14px; margin-top: 20px; color: #666;">Тапай влево или вправо для движения</p>
+        </div>
+
+        <div id="game-over-screen" class="overlay-screen">
+            <h2>Ой! Сахар...</h2>
+            <p>Ты поймал плохой ингредиент.</p>
+            <p>Твой счет: <span id="final-score">0</span></p>
+            <button class="btn-start" onclick="resetGame()">Попробовать снова</button>
+        </div>
+
+         <div id="victory-screen" class="overlay-screen">
+            <h2>ПОЗДРАВЛЯЕМ!</h2>
+            <p>Вы отличный бариста!</p>
+            <div id="winner-box">
+                Ваш промокод на скидку 10%:
+                <div id="promo-code">MONACOWIN</div>
+                Покажите этот экран официанту.
+            </div>
+            <button class="btn-start" onclick="resetGame()">Сыграть еще раз</button>
+        </div>
+
+    </div>
+
+    <script>
+        // ================= НАСТРОЙКИ ИГРЫ =================
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const scoreElement = document.getElementById('score');
+        const finalScoreElement = document.getElementById('final-score');
+
+        // Экраны
+        const startScreen = document.getElementById('start-screen');
+        const gameOverScreen = document.getElementById('game-over-screen');
+        const victoryScreen = document.getElementById('victory-screen');
+
+        let score = 0;
+        const WINNING_SCORE = 500; // Сколько очков нужно для победы
+        let gameRunning = false;
+        let animationId;
+
+        // Настраиваем размер канваса под экран телефона
+        function resizeCanvas() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+        }
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+
+        // ================= ИГРОВЫЕ ОБЪЕКТЫ =================
+
+        // Игрок (Стаканчик)
+        const player = {
+            x: canvas.width / 2,
+            y: canvas.height - 120, // Чуть выше низа экрана
+            width: 80,
+            height: 100,
+            color: '#7B1113', // Бордовый цвет стакана
+            targetX: canvas.width / 2, // Куда мы хотим двигаться
+            speed: 15, // Скорость движения стакана
+            draw: function() {
+                // ПЛАВНОЕ ДВИЖЕНИЕ к точке касания
+                this.x += (this.targetX - this.x - this.width/2) * 0.2;
+
+                // Ограничение движения краями экрана
+                if (this.x < 0) this.x = 0;
+                if (this.x + this.width > canvas.width) this.x = canvas.width - this.width;
+
+                // РИСУЕМ СТАКАН (Замените этот блок на ctx.drawImage для реальной графики)
+                ctx.fillStyle = this.color;
+                // Рисуем трапецию (стакан)
+                ctx.beginPath();
+                ctx.moveTo(this.x, this.y); // Левый верх
+                ctx.lineTo(this.x + this.width, this.y); // Правый верх
+                ctx.lineTo(this.x + this.width - 15, this.y + this.height); // Правый низ (уже)
+                ctx.lineTo(this.x + 15, this.y + this.height); // Левый низ (уже)
+                ctx.closePath();
+                ctx.fill();
+                
+                // Логотип на стакане (текст для примера)
+                ctx.fillStyle = "white";
+                ctx.font = "bold 14px Georgia";
+                ctx.textAlign = "center";
+                ctx.fillText("MONACO", this.x + this.width/2, this.y + this.height/2 + 5);
+            }
+        };
+
+        // Падающие предметы
+        let items = [];
+
+        class Item {
+            constructor() {
+                this.width = 40;
+                this.height = 40;
+                this.x = Math.random() * (canvas.width - this.width);
+                this.y = -this.height;
+                // Типы предметов: 0-6 = зерно (часто), 7-8 = монета (редко), 9 = сахар (опасно)
+                const rand = Math.random() * 10;
+                if (rand < 6) {
+                    this.type = 'bean';
+                    this.color = '#4A2C2A'; // Темно-коричневый
+                    this.points = 10;
+                    this.speed = Math.random() * 3 + 2; // Скорость от 2 до 5
+                } else if (rand < 8.5) {
+                    this.type = 'coin';
+                    this.color = '#FFD700'; // Золотой
+                    this.points = 50;
+                    this.speed = Math.random() * 4 + 4; // Быстрее
+                } else {
+                    this.type = 'sugar';
+                    this.color = 'white'; // Белый
+                    this.points = 0;
+                    this.speed = Math.random() * 2 + 2;
+                }
+            }
+
+            update() {
+                this.y += this.speed;
+            }
+
+            draw() {
+                 // ЗАМЕНИТЬ НА КАРТИНКИ (ctx.drawImage)
+                ctx.fillStyle = this.color;
+                if (this.type === 'bean') {
+                    // Рисуем овал (зерно)
+                     ctx.beginPath();
+                     ctx.ellipse(this.x + this.width/2, this.y + this.height/2, this.width/2, this.height/3, Math.PI / 4, 0, 2 * Math.PI);
+                     ctx.fill();
+                } else if (this.type === 'coin') {
+                     // Рисуем круг (монета)
+                     ctx.beginPath();
+                     ctx.arc(this.x + this.width/2, this.y + this.height/2, this.width/2, 0, Math.PI*2);
+                     ctx.fill();
+                     ctx.fillStyle = "#E6C200";
+                     ctx.font = "20px Arial";
+                     ctx.fillText("$", this.x + this.width/2, this.y + this.height/2 + 7);
+                } else {
+                     // Рисуем квадрат с обводкой (сахар)
+                     ctx.strokeStyle = "#CCC";
+                     ctx.lineWidth = 2;
+                     ctx.fillRect(this.x, this.y, this.width, this.height);
+                     ctx.strokeRect(this.x, this.y, this.width, this.height);
+                }
+            }
+        }
+
+        // ================= ИГРОВАЯ ЛОГИКА =================
+
+        function spawnItem() {
+            if (!gameRunning) return;
+            items.push(new Item());
+            // Чем больше очков, тем быстрее появляются новые предметы (сложность)
+            let spawnRate = 1500 - (score * 1.5); 
+            if (spawnRate < 500) spawnRate = 500; // Минимальное время появления
+
+            setTimeout(spawnItem, spawnRate);
+        }
+
+        function checkCollisions() {
+            for (let i = 0; i < items.length; i++) {
+                let item = items[i];
+                
+                // Простая проверка пересечения прямоугольников
+                if (
+                    player.x < item.x + item.width &&
+                    player.x + player.width > item.x &&
+                    player.y < item.y + item.height &&
+                    player.y + player.height > item.y
+                ) {
+                    // Столкновение произошло!
+                    if (item.type === 'sugar') {
+                        endGame(false); // Проиграл
+                    } else {
+                        // Поймал хорошее
+                        score += item.points;
+                        scoreElement.innerText = score;
+                        // Удаляем пойманный предмет
+                        items.splice(i, 1);
+                        i--; 
+
+                        // Проверка на победу
+                        if (score >= WINNING_SCORE) {
+                            endGame(true); // Выиграл
+                        }
+                    }
+                }
+                // Удаляем предметы, упавшие за экран
+                else if (item.y > canvas.height) {
+                    items.splice(i, 1);
+                    i--;
+                }
+            }
+        }
+
+        function gameLoop() {
+            if (!gameRunning) return;
+
+            ctx.clearRect(0, 0, canvas.width, canvas.height); // Очищаем экран
+
+            player.draw();
+
+            items.forEach(item => {
+                item.update();
+                item.draw();
+            });
+
+            checkCollisions();
+
+            animationId = requestAnimationFrame(gameLoop);
+        }
+
+        // ================= УПРАВЛЕНИЕ (TOUCH И МЫШЬ) =================
+        
+        function handleInput(e) {
+             if (!gameRunning) return;
+             e.preventDefault(); // Предотвращаем скролл страницы
+             
+             let clientX;
+             if(e.touches) {
+                 // Это тач-событие
+                 clientX = e.touches[0].clientX;
+             } else {
+                 // Это мышь (для тестов на ПК)
+                 clientX = e.clientX;
+             }
+             // Ставим цель движения в точку касания/клика
+             player.targetX = clientX;
+        }
+
+        // Слушаем касания по всему экрану
+        canvas.addEventListener('touchstart', handleInput, {passive: false});
+        canvas.addEventListener('touchmove', handleInput, {passive: false});
+        // Слушаем мышь для тестов на ПК
+        canvas.addEventListener('mousemove', handleInput);
+
+
+        // ================= СОСТОЯНИЯ ИГРЫ =================
+
+        function startGame() {
+            startScreen.style.display = 'none';
+            gameOverScreen.style.display = 'none';
+            victoryScreen.style.display = 'none';
+            score = 0;
+            scoreElement.innerText = score;
+            items = [];
+            player.targetX = canvas.width / 2; // Сброс позиции игрока
+            gameRunning = true;
+            spawnItem(); // Запуск генерации предметов
+            gameLoop(); // Запуск игрового цикла
+        }
+
+        function endGame(isVictory) {
+            gameRunning = false;
+            cancelAnimationFrame(animationId);
+            
+            if (isVictory) {
+                victoryScreen.style.display = 'flex';
+            } else {
+                finalScoreElement.innerText = score;
+                gameOverScreen.style.display = 'flex';
+            }
+        }
+
+        function resetGame() {
+             startGame();
+        }
+        
+        // Инициализация при загрузке: показываем стартовый экран
+        player.targetX = canvas.width / 2;
+        player.draw(); // Рисуем стакан один раз на старте фон
+
+    </script>
+</body>
+</html>
